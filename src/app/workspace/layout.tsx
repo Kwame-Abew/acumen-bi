@@ -45,8 +45,8 @@ export default function WorkspaceLayout({ children }: { children: React.ReactNod
               <Activity className="h-5 w-5" />
             </div>
             <span className="font-extrabold text-xl tracking-tight bg-clip-text text-transparent bg-gradient-to-r from-slate-900 to-slate-700">
-              Analysis
-            </span>
+  Acumen BI
+</span>
           </Link>
 
           <nav className="hidden md:flex items-center gap-1">

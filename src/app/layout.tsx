@@ -4,8 +4,8 @@ import { GeistMono } from "geist/font/mono";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "BI Dashboard",
-  description: "Excel to Dashboard",
+  title: "Acumen BI | Enterprise Analytics",
+  description: "Turn your Excel files into stunning interactive dashboards.",
 };
 
 export default function RootLayout({

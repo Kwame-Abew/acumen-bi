@@ -20,8 +20,8 @@ export default function LandingPage() {
             <Activity className="h-5 w-5" />
           </div>
           <span className="font-extrabold text-xl tracking-tight bg-clip-text text-transparent bg-gradient-to-r from-slate-900 to-slate-700">
-            Analysis
-          </span>
+  Acumen BI
+</span>
         </div>
         <div className="flex items-center gap-4">
           <Link href="/login" className="text-sm font-bold text-slate-600 hover:text-slate-900 transition-colors">
@@ -54,13 +54,9 @@ export default function LandingPage() {
           Turn your Excel files into <span className="text-transparent bg-clip-text bg-gradient-to-r from-indigo-600 to-purple-600">stunning dashboards</span> in seconds.
         </motion.h1>
 
-        <motion.p 
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5, delay: 0.2 }}
-          className="mt-6 text-lg md:text-xl text-slate-500 max-w-2xl font-medium"
-        >
-          Upload your messy spreadsheets and instantly generate interactive charts, smart insights, and executive reports. No coding or complex setup required.
+        <motion.p className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-indigo-50 border border-indigo-100 text-indigo-700 text-xs font-bold mb-8 shadow-sm">
+          <Sparkles className="w-4 h-4" />
+          <span>The Next Generation of Business Intelligence</span>
         </motion.p>
 
         <motion.div 

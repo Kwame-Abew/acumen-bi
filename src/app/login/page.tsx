@@ -44,7 +44,7 @@ export default function LoginPage() {
           <div className="bg-gradient-to-tr from-indigo-600 to-purple-600 p-2.5 rounded-2xl text-white mb-4 shadow-lg shadow-indigo-500/30">
             <Activity className="h-6 w-6" />
           </div>
-          <h1 className="text-2xl font-extrabold text-slate-900 tracking-tight">Welcome Back</h1>
+          <h1 className="text-2xl font-extrabold text-slate-900 tracking-tight">Welcome to Acumen BI</h1>
           <p className="text-slate-500 text-sm mt-1">Log in to your workspace</p>
         </div>
 
