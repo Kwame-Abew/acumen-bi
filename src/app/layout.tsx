@@ -4,7 +4,7 @@ import { GeistMono } from "geist/font/mono";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Acumen BI | Enterprise Analytics",
+  title: "Kleron BI | Enterprise Analytics",
   description: "Turn your Excel files into stunning interactive dashboards.",
 };
 
