@@ -1,0 +1,263 @@
+'use client';
+
+import { useState, useEffect, Suspense } from 'react';
+import { useSearchParams } from 'next/navigation';
+import * as XLSX from 'xlsx';
+import { FileSpreadsheet, Upload, Trash2, AlertCircle, ArrowLeft, CheckCircle2 } from 'lucide-react';
+import Link from 'next/link';
+import { motion } from 'framer-motion';
+
+const FIELD_CONFIG = {
+  SALE: [
+    { id: 'transaction_date', label: 'Transaction Date', required: true },
+    { id: 'sales_amount', label: 'Sales Amount', required: true },
+    { id: 'record_key', label: 'Invoice Number', required: false },
+    { id: 'cost_amount', label: 'Cost Amount', required: false },
+    { id: 'quantity', label: 'Quantity', required: false },
+    { id: 'customer', label: 'Customer', required: false },
+    { id: 'product', label: 'Product / Item', required: false },
+    { id: 'branch', label: 'Branch', required: false },
+    { id: 'employee', label: 'Cashier / Salesperson', required: false },
+  ],
+  PURCHASE: [
+    { id: 'transaction_date', label: 'Purchase Date', required: true },
+    { id: 'purchase_amount', label: 'Purchase Amount', required: true },
+    { id: 'record_key', label: 'PO Number', required: false },
+    { id: 'supplier', label: 'Supplier', required: false },
+    { id: 'product', label: 'Product / Item', required: false },
+    { id: 'branch', label: 'Branch', required: false },
+  ],
+  EXPIRY: [
+    { id: 'expiry_date', label: 'Expiry Date', required: true },
+    { id: 'product', label: 'Product / Item', required: true },
+    { id: 'stock_quantity', label: 'Stock Quantity', required: false },
+    { id: 'batch_number', label: 'Batch Number', required: false },
+    { id: 'branch', label: 'Branch', required: false },
+  ],
+  TRANSFER: [
+    { id: 'transaction_date', label: 'Transfer Date', required: true },
+    { id: 'product', label: 'Product / Item', required: true },
+    { id: 'quantity', label: 'Quantity Transferred', required: true },
+    { id: 'branch', label: 'From Branch (Source)', required: true },
+    { id: 'to_branch', label: 'To Branch (Destination)', required: true },
+  ],
+  ADJUSTMENT: [
+    { id: 'transaction_date', label: 'Adjustment Date', required: true },
+    { id: 'product', label: 'Product / Item', required: true },
+    { id: 'quantity', label: 'Quantity', required: true },
+    { id: 'adjustment_direction', label: 'Direction (IN / OUT)', required: true },
+    { id: 'branch', label: 'Branch', required: true },
+    { id: 'adjustment_reason', label: 'Reason', required: false },
+  ],
+};
+
+type RecordType = 'SALE' | 'PURCHASE' | 'EXPIRY' | 'TRANSFER' | 'ADJUSTMENT';
+
+function UploadForm() {
+  const searchParams = useSearchParams();
+  const initialType = (searchParams.get('type') as RecordType) || 'SALE';
+
+  const [file, setFile] = useState<File | null>(null);
+  const [recordType, setRecordType] = useState<RecordType>(initialType);
+  const [headers, setHeaders] = useState<string[]>([]);
+  const [previewData, setPreviewData] = useState<any[]>([]);
+  const [mapping, setMapping] = useState<Record<string, string>>({});
+  const [isProcessing, setIsProcessing] = useState(false);
+  const [isClearing, setIsClearing] = useState(false);
+
+  useEffect(() => {
+    const typeParam = searchParams.get('type') as RecordType;
+    if (typeParam && ['SALE', 'PURCHASE', 'EXPIRY', 'TRANSFER', 'ADJUSTMENT'].includes(typeParam)) {
+      setRecordType(typeParam);
+      setMapping({});
+    }
+  }, [searchParams]);
+
+  const handleTypeChange = (type: RecordType) => {
+    setRecordType(type);
+    setMapping({}); 
+  };
+
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const uploadedFile = e.target.files?.[0];
+    if (!uploadedFile) return;
+    setFile(uploadedFile);
+
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const data = new Uint8Array(event.target?.result as ArrayBuffer);
+      const workbook = XLSX.read(data, { type: 'array' });
+      const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+      const jsonData = XLSX.utils.sheet_to_json(firstSheet, { header: 1 });
+      
+      if (jsonData.length > 0) {
+        const rawHeaders = jsonData[0] as string[];
+        setHeaders(rawHeaders);
+        const preview = jsonData.slice(1, 6).map((row: any) => {
+          const obj: any = {};
+          rawHeaders.forEach((header, index) => { obj[header] = row[index]; });
+          return obj;
+        });
+        setPreviewData(preview);
+      }
+    };
+    reader.readAsArrayBuffer(uploadedFile);
+  };
+
+  const handleImport = async () => {
+    if (!file || isProcessing) return;
+    setIsProcessing(true);
+
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      formData.append('recordType', recordType);
+      formData.append('mapping', JSON.stringify(mapping));
+
+      const response = await fetch('/api/upload', { method: 'POST', body: formData });
+      const result = await response.json();
+
+      if (!response.ok) throw new Error(result.error || 'Upload failed');
+      
+      alert(`Success! Inserted ${result.rowsInserted} rows.`);
+      setFile(null); setHeaders([]); setMapping({});
+    } catch (error: any) {
+      if (error.message === 'Failed to fetch') {
+        alert("The upload is taking a long time. Please wait 1 minute, then check your Dashboard. Do NOT upload again.");
+      } else {
+        alert(error.message);
+      }
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  const handleClearData = async () => {
+    if (!confirm("Are you sure? This will delete ALL uploaded data and cannot be undone.")) return;
+    setIsClearing(true);
+    try {
+      const res = await fetch('/api/clear', { method: 'POST' });
+      if (!res.ok) throw new Error('Failed to clear');
+      alert('All data cleared successfully! You can now upload fresh data.');
+    } catch (err: any) {
+      alert(err.message);
+    } finally {
+      setIsClearing(false);
+    }
+  };
+
+  const activeFields = FIELD_CONFIG[recordType] || [];
+  const isValid = activeFields.length > 0 && activeFields.filter((f) => f.required).every((f) => mapping[f.id]);
+
+  return (
+    <div className="max-w-4xl mx-auto space-y-6">
+      
+      <div className="flex items-center justify-between mb-2">
+        <div>
+          <Link href="/workspace/data" className="text-sm font-bold text-slate-500 hover:text-indigo-600 flex items-center mb-2 transition-colors">
+            <ArrowLeft className="w-4 h-4 mr-1.5" /> Back to Data Explorer
+          </Link>
+          <h1 className="text-3xl font-extrabold text-slate-900 tracking-tight">Import Data</h1>
+          <p className="text-slate-500 font-medium mt-1">Upload your Excel files to update your workspace.</p>
+        </div>
+        <button onClick={handleClearData} disabled={isClearing} className="flex items-center px-4 py-2 text-sm font-bold text-rose-600 bg-rose-50 border border-rose-200 rounded-xl hover:bg-rose-100 disabled:opacity-50 transition-colors shadow-sm">
+          <Trash2 className="w-4 h-4 mr-2" /> {isClearing ? 'Clearing...' : 'Clear All Data'}
+        </button>
+      </div>
+
+      {/* Step 1 & 2 */}
+      <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="glass-card p-8 rounded-3xl">
+        <h2 className="text-xl font-bold text-slate-900 flex items-center mb-6">
+          <Upload className="mr-2.5 h-5 w-5 text-indigo-500" /> Upload Excel File
+        </h2>
+        
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+          <div>
+            <label className="block text-sm font-bold text-slate-700 mb-2">1. Select File</label>
+            <div className="border-2 border-dashed border-indigo-200/60 rounded-2xl p-8 text-center hover:bg-indigo-50/50 hover:border-indigo-400 transition-colors cursor-pointer group bg-white/50">
+              <input type="file" accept=".xlsx, .xls" onChange={handleFileUpload} className="block w-full text-sm text-slate-500 file:mr-4 file:py-2.5 file:px-5 file:rounded-full file:border-0 file:text-sm file:font-bold file:bg-indigo-600 file:text-white hover:file:bg-indigo-700 cursor-pointer shadow-sm" />
+              <FileSpreadsheet className="w-10 h-10 text-indigo-200 mx-auto mt-4 group-hover:text-indigo-400 transition-colors" />
+            </div>
+            {file && <p className="mt-3 text-sm text-emerald-700 font-bold flex items-center bg-emerald-50 px-3 py-2 rounded-xl w-fit border border-emerald-100"><CheckCircle2 className="w-4 h-4 mr-2"/> {file.name}</p>}
+          </div>
+
+          <div>
+            <label className="block text-sm font-bold text-slate-700 mb-2">2. Data Type</label>
+            <div className="grid grid-cols-2 gap-2">
+              {(['SALE', 'PURCHASE', 'EXPIRY', 'TRANSFER', 'ADJUSTMENT'] as RecordType[]).map((type) => (
+                <button
+                  key={type}
+                  onClick={() => handleTypeChange(type)}
+                  className={`py-3 px-4 rounded-xl text-sm font-bold border transition-all ${
+                    recordType === type 
+                      ? 'bg-indigo-600 border-indigo-600 text-white shadow-md shadow-indigo-600/20' 
+                      : 'bg-white/70 border-white/60 text-slate-600 hover:border-indigo-200 hover:bg-white'
+                  }`}
+                >
+                  {type}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      </motion.div>
+
+      {/* Step 3: Mapping */}
+      {headers.length > 0 && (
+        <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="glass-card rounded-3xl overflow-hidden">
+          <div className="p-6 border-b border-white/60 bg-white/40 flex justify-between items-center">
+            <div>
+              <h2 className="font-bold text-slate-900 text-lg">3. Map Columns</h2>
+              <p className="text-sm text-slate-500 font-medium mt-0.5">Match your Excel columns to the database fields.</p>
+            </div>
+            <span className="bg-white/80 border border-indigo-100 text-xs font-bold px-3 py-1.5 rounded-lg text-indigo-600 shadow-sm">
+              {activeFields.length} fields available
+            </span>
+          </div>
+          
+          <div className="p-6 grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-5">
+            {activeFields.map((field) => (
+              <div key={field.id} className="flex flex-col">
+                <label className="text-sm font-bold text-slate-700 mb-1.5">
+                  {field.label} {field.required && <span className="text-rose-500">*</span>}
+                </label>
+                <select
+                  className="block w-full py-2.5 px-3 border border-white/60 bg-white/70 backdrop-blur-md rounded-xl shadow-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm font-semibold text-slate-700 transition-all hover:bg-white"
+                  value={mapping[field.id] || ''}
+                  onChange={(e) => setMapping({ ...mapping, [field.id]: e.target.value })}
+                >
+                  <option value="">-- Ignore --</option>
+                  {headers.map((header) => (
+                    <option key={header} value={header}>{header}</option>
+                  ))}
+                </select>
+              </div>
+            ))}
+          </div>
+
+          <div className="p-6 border-t border-white/60 bg-white/40 flex items-center justify-between">
+            <p className={`text-sm font-bold flex items-center ${isValid ? 'text-emerald-600' : 'text-slate-500'}`}>
+              {!isValid && <AlertCircle className="w-4 h-4 mr-1.5" />}
+              {!isValid ? 'Map all required (*) fields to continue.' : 'All required fields mapped.'}
+            </p>
+            <button
+              onClick={handleImport}
+              disabled={isProcessing || !isValid}
+              className="bg-gradient-to-r from-indigo-600 to-purple-600 text-white px-8 py-3 rounded-xl font-bold shadow-lg shadow-indigo-500/25 hover:shadow-indigo-500/40 hover:-translate-y-0.5 disabled:bg-slate-300 disabled:shadow-none disabled:cursor-not-allowed transition-all active:scale-95"
+            >
+              {isProcessing ? 'Importing Data...' : 'Confirm Import'}
+            </button>
+          </div>
+        </motion.div>
+      )}
+    </div>
+  );
+}
+
+export default function UploadPage() {
+  return (
+    <Suspense fallback={<div className="p-12 text-center text-slate-500 font-medium">Loading...</div>}>
+      <UploadForm />
+    </Suspense>
+  );
+}
