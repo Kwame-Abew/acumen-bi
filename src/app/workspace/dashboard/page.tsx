@@ -2,9 +2,9 @@
 
 import { useEffect, useState } from 'react';
 import { 
-  AreaChart, Area, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell, Legend
+  AreaChart, Area, BarChart, Bar, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell, Legend
 } from 'recharts';
-import { DollarSign, ShoppingCart, AlertCircle, Target, Download, Filter, Sparkles, TrendingUp, TrendingDown, Lightbulb, Users, X } from 'lucide-react';
+import { DollarSign, ShoppingCart, AlertCircle, Target, Download, Filter, Sparkles, TrendingUp, TrendingDown, Lightbulb, Users, X, BarChart2, LineChartIcon } from 'lucide-react';
 import { motion, Variants, AnimatePresence } from 'framer-motion';
 import Link from 'next/link';
 
@@ -28,6 +28,10 @@ export default function DashboardPage() {
   const [activeCustomer, setActiveCustomer] = useState<string | null>(null);
   const [activeEmployee, setActiveEmployee] = useState<string | null>(null);
   const [activeDay, setActiveDay] = useState<string | null>(null);
+
+  // ✨ CHART TYPE STATES ✨
+  const [dayChartType, setDayChartType] = useState<'bar' | 'line'>('bar');
+  const [employeeChartType, setEmployeeChartType] = useState<'bar' | 'line'>('bar');
 
   const fetchData = (
     from = dateFrom, to = dateTo, branch = activeBranch,
@@ -108,7 +112,7 @@ export default function DashboardPage() {
     const url = window.URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `Sales_Report_${activeYear}_${activeBranch}.csv`;
+    a.download = `Kleron_Sales_${activeYear}_${activeBranch}.csv`;
     a.click();
   };
 
@@ -186,7 +190,7 @@ export default function DashboardPage() {
         
         <motion.div variants={itemVariants} className="flex justify-between items-end mb-2">
           <div>
-            <h1 className="text-4xl font-extrabold tracking-tight bg-clip-text text-transparent bg-gradient-to-r from-slate-900 to-slate-600">Dashboard</h1>
+            <h1 className="text-4xl font-extrabold tracking-tight bg-clip-text text-transparent bg-gradient-to-r from-slate-900 to-slate-600">Kleron Dashboard</h1>
             <p className="text-sm font-medium text-slate-500 mt-1">Viewing: <span className="font-bold text-indigo-600">{activeYear} • {activeBranch}</span></p>
           </div>
         </motion.div>
@@ -286,11 +290,7 @@ export default function DashboardPage() {
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
                   <XAxis dataKey="month" tickFormatter={(val) => formatMonth(val)} tick={{ fontSize: 12, fill: '#64748b', fontWeight: 600 }} axisLine={false} tickLine={false} dy={10} minTickGap={20} />
                   <YAxis tick={{ fontSize: 12, fill: '#64748b', fontWeight: 600 }} axisLine={false} tickLine={false} tickFormatter={(val) => formatCompactNumber(val)} />
-                  <Tooltip 
-                    labelFormatter={(label) => formatMonth(label as string)} 
-                    formatter={(value: any) => [`GHS ${Number(value).toLocaleString()}`, 'Sales']} 
-                    contentStyle={{ borderRadius: '16px', border: 'none', boxShadow: '0 10px 25px -5px rgb(0 0 0 / 0.1)', backgroundColor: 'rgba(255,255,255,0.9)', backdropFilter: 'blur(10px)' }}
-                  />
+                  <Tooltip labelFormatter={(label) => formatMonth(label as string)} formatter={(value: any) => [`GHS ${Number(value).toLocaleString()}`, 'Sales']} contentStyle={{ borderRadius: '16px', border: 'none', boxShadow: '0 10px 25px -5px rgb(0 0 0 / 0.1)', backgroundColor: 'rgba(255,255,255,0.9)', backdropFilter: 'blur(10px)' }} />
                   <Area type="monotone" dataKey="amount" stroke="#6366f1" strokeWidth={4} fillOpacity={1} fill="url(#colorSales)" />
                 </AreaChart>
               </ResponsiveContainer>
@@ -306,11 +306,7 @@ export default function DashboardPage() {
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
                   <XAxis dataKey="month" tick={{ fontSize: 12, fill: '#64748b', fontWeight: 600 }} axisLine={false} tickLine={false} dy={10} />
                   <YAxis tick={{ fontSize: 12, fill: '#64748b', fontWeight: 600 }} axisLine={false} tickLine={false} tickFormatter={(val) => formatCompactNumber(val)} />
-                  <Tooltip 
-                    cursor={{ fill: 'rgba(0,0,0,0.02)' }}
-                    formatter={(value: any, name: any) => [`GHS ${Number(value).toLocaleString()}`, name === 'current_year' ? 'This Year' : 'Last Year']} 
-                    contentStyle={{ borderRadius: '16px', border: 'none', boxShadow: '0 10px 25px -5px rgb(0 0 0 / 0.1)' }}
-                  />
+                  <Tooltip cursor={{ fill: 'rgba(0,0,0,0.02)' }} formatter={(value: any, name: any) => [`GHS ${Number(value).toLocaleString()}`, name === 'current_year' ? 'This Year' : 'Last Year']} contentStyle={{ borderRadius: '16px', border: 'none', boxShadow: '0 10px 25px -5px rgb(0 0 0 / 0.1)' }} />
                   <Legend iconType="circle" wrapperStyle={{ paddingTop: '10px' }} />
                   <Bar name="Last Year" dataKey="previous_year" fill="#cbd5e1" radius={[4, 4, 0, 0]} maxBarSize={40} />
                   <Bar name="This Year" dataKey="current_year" fill="#6366f1" radius={[4, 4, 0, 0]} maxBarSize={40} />
@@ -322,39 +318,53 @@ export default function DashboardPage() {
 
         {/* Bottom Charts */}
         <motion.div variants={itemVariants} className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          
+          {/* Sales by Day (WITH TOGGLE) */}
           <div className="glass-card p-6 rounded-3xl">
-            <h2 className="text-lg font-bold text-slate-800 mb-6 flex justify-between items-center">
-              Sales by Day
-              {activeDay && <span className="text-[10px] bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full uppercase">Filtered</span>}
-            </h2>
+            <div className="flex justify-between items-center mb-6">
+              <h2 className="text-lg font-bold text-slate-800 flex items-center">
+                Sales by Day
+                {activeDay && <span className="ml-2 text-[10px] bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full uppercase">Filtered</span>}
+              </h2>
+              {/* TOGGLE BUTTONS */}
+              <div className="flex bg-slate-100 p-1 rounded-lg">
+                <button onClick={() => setDayChartType('bar')} className={`p-1.5 rounded-md transition-all ${dayChartType === 'bar' ? 'bg-white shadow-sm text-indigo-600' : 'text-slate-400 hover:text-slate-600'}`}>
+                  <BarChart2 className="w-4 h-4" />
+                </button>
+                <button onClick={() => setDayChartType('line')} className={`p-1.5 rounded-md transition-all ${dayChartType === 'line' ? 'bg-white shadow-sm text-indigo-600' : 'text-slate-400 hover:text-slate-600'}`}>
+                  <LineChartIcon className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+            
             <div className="h-64 w-full">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={sales_by_day} margin={{ top: 10, right: 0, bottom: 0, left: 10 }}>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
-                  <XAxis dataKey="name" tick={{ fontSize: 10, fill: '#64748b', fontWeight: 600 }} axisLine={false} tickLine={false} dy={10} interval={0} />
-                  <YAxis tick={{ fontSize: 12, fill: '#64748b', fontWeight: 600 }} axisLine={false} tickLine={false} tickFormatter={(val) => formatCompactNumber(val)} />
-                  <Tooltip 
-                    cursor={{ fill: 'rgba(99, 102, 241, 0.05)' }} 
-                    formatter={(value: any) => [`GHS ${Number(value).toLocaleString()}`, 'Sales']} 
-                    contentStyle={{ borderRadius: '16px', border: 'none', boxShadow: '0 10px 25px -5px rgb(0 0 0 / 0.1)', backgroundColor: 'rgba(255,255,255,0.9)' }}
-                  />
-                  <Bar 
-                    dataKey="amount" 
-                    fill="#8b5cf6" 
-                    radius={[6, 6, 0, 0]} 
-                    maxBarSize={30} 
-                    onClick={(data: any) => handleDayClick(data.name)}
-                    className="cursor-pointer hover:opacity-80 transition-opacity"
-                  >
-                    {sales_by_day.map((entry: any, index: number) => (
-                      <Cell key={`cell-${index}`} fill={activeDay === entry.name ? '#4f46e5' : '#8b5cf6'} />
-                    ))}
-                  </Bar>
-                </BarChart>
+                {dayChartType === 'bar' ? (
+                  <BarChart data={sales_by_day} margin={{ top: 10, right: 0, bottom: 0, left: 10 }}>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
+                    <XAxis dataKey="name" tick={{ fontSize: 10, fill: '#64748b', fontWeight: 600 }} axisLine={false} tickLine={false} dy={10} interval={0} />
+                    <YAxis tick={{ fontSize: 12, fill: '#64748b', fontWeight: 600 }} axisLine={false} tickLine={false} tickFormatter={(val) => formatCompactNumber(val)} />
+                    <Tooltip cursor={{ fill: 'rgba(99, 102, 241, 0.05)' }} formatter={(value: any) => [`GHS ${Number(value).toLocaleString()}`, 'Sales']} contentStyle={{ borderRadius: '16px', border: 'none', boxShadow: '0 10px 25px -5px rgb(0 0 0 / 0.1)', backgroundColor: 'rgba(255,255,255,0.9)' }} />
+                    <Bar dataKey="amount" fill="#8b5cf6" radius={[6, 6, 0, 0]} maxBarSize={30} onClick={(data: any) => handleDayClick(data.name)} className="cursor-pointer hover:opacity-80 transition-opacity">
+                      {sales_by_day.map((entry: any, index: number) => (
+                        <Cell key={`cell-${index}`} fill={activeDay === entry.name ? '#4f46e5' : '#8b5cf6'} />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                ) : (
+                  <LineChart data={sales_by_day} margin={{ top: 10, right: 10, bottom: 0, left: 10 }}>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
+                    <XAxis dataKey="name" tick={{ fontSize: 10, fill: '#64748b', fontWeight: 600 }} axisLine={false} tickLine={false} dy={10} />
+                    <YAxis tick={{ fontSize: 12, fill: '#64748b', fontWeight: 600 }} axisLine={false} tickLine={false} tickFormatter={(val) => formatCompactNumber(val)} />
+                    <Tooltip formatter={(value: any) => [`GHS ${Number(value).toLocaleString()}`, 'Sales']} contentStyle={{ borderRadius: '16px', border: 'none' }} />
+                    <Line type="monotone" dataKey="amount" stroke="#8b5cf6" strokeWidth={3} dot={{ r: 4, fill: '#8b5cf6' }} activeDot={{ r: 6 }} />
+                  </LineChart>
+                )}
               </ResponsiveContainer>
             </div>
           </div>
 
+          {/* Top Customers */}
           <div className="glass-card p-6 rounded-3xl">
             <h2 className="text-lg font-bold text-slate-800 mb-6 flex justify-between items-center">
               Top Customers
@@ -367,13 +377,7 @@ export default function DashboardPage() {
                   <XAxis type="number" tick={{ fontSize: 12, fill: '#64748b', fontWeight: 600 }} axisLine={false} tickLine={false} tickFormatter={(val) => formatCompactNumber(val)} />
                   <YAxis dataKey="name" type="category" width={120} tick={{ fontSize: 12, fill: '#475569', fontWeight: 700 }} axisLine={false} tickLine={false} />
                   <Tooltip cursor={{ fill: 'rgba(59, 130, 246, 0.05)' }} formatter={(value: any) => [`GHS ${Number(value).toLocaleString()}`, 'Sales']} contentStyle={{ borderRadius: '16px', border: 'none' }} />
-                  <Bar 
-                    dataKey="amount" 
-                    radius={[0, 6, 6, 0]} 
-                    barSize={24}
-                    onClick={(data: any) => handleCustomerClick(data.name)}
-                    className="cursor-pointer hover:opacity-80 transition-opacity"
-                  >
+                  <Bar dataKey="amount" radius={[0, 6, 6, 0]} barSize={24} onClick={(data: any) => handleCustomerClick(data.name)} className="cursor-pointer hover:opacity-80 transition-opacity">
                     {top_customers.map((entry: any, index: number) => (
                       <Cell key={`cell-${index}`} fill={activeCustomer === entry.name ? '#1e40af' : (index === 0 ? '#2563eb' : '#93c5fd')} />
                     ))}
@@ -383,33 +387,51 @@ export default function DashboardPage() {
             </div>
           </div>
 
+          {/* Sales by Employee (WITH TOGGLE) */}
           <div className="glass-card p-6 rounded-3xl">
-            <h2 className="text-lg font-bold text-slate-800 mb-6 flex justify-between items-center">
-              Sales by Employee
-              {activeEmployee && <span className="text-[10px] bg-purple-100 text-purple-700 px-2 py-0.5 rounded-full uppercase">Filtered</span>}
-            </h2>
+            <div className="flex justify-between items-center mb-6">
+              <h2 className="text-lg font-bold text-slate-800 flex items-center">
+                Sales by Employee
+                {activeEmployee && <span className="ml-2 text-[10px] bg-purple-100 text-purple-700 px-2 py-0.5 rounded-full uppercase">Filtered</span>}
+              </h2>
+              {/* TOGGLE BUTTONS */}
+              <div className="flex bg-slate-100 p-1 rounded-lg">
+                <button onClick={() => setEmployeeChartType('bar')} className={`p-1.5 rounded-md transition-all ${employeeChartType === 'bar' ? 'bg-white shadow-sm text-indigo-600' : 'text-slate-400 hover:text-slate-600'}`}>
+                  <BarChart2 className="w-4 h-4" />
+                </button>
+                <button onClick={() => setEmployeeChartType('line')} className={`p-1.5 rounded-md transition-all ${employeeChartType === 'line' ? 'bg-white shadow-sm text-indigo-600' : 'text-slate-400 hover:text-slate-600'}`}>
+                  <LineChartIcon className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
             <div className="h-64 w-full">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={top_employees} layout="vertical" margin={{ top: 0, right: 30, bottom: 0, left: 10 }}>
-                  <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#e2e8f0" />
-                  <XAxis type="number" tick={{ fontSize: 12, fill: '#64748b', fontWeight: 600 }} axisLine={false} tickLine={false} tickFormatter={(val) => formatCompactNumber(val)} />
-                  <YAxis dataKey="name" type="category" width={120} tick={{ fontSize: 12, fill: '#475569', fontWeight: 700 }} axisLine={false} tickLine={false} />
-                  <Tooltip cursor={{ fill: 'rgba(139, 92, 246, 0.05)' }} formatter={(value: any) => [`GHS ${Number(value).toLocaleString()}`, 'Sales']} contentStyle={{ borderRadius: '16px', border: 'none' }} />
-                  <Bar 
-                    dataKey="amount" 
-                    radius={[0, 6, 6, 0]} 
-                    barSize={24}
-                    onClick={(data: any) => handleEmployeeClick(data.name)}
-                    className="cursor-pointer hover:opacity-80 transition-opacity"
-                  >
-                    {top_employees.map((entry: any, index: number) => (
-                      <Cell key={`cell-${index}`} fill={activeEmployee === entry.name ? '#5b21b6' : (index === 0 ? '#7c3aed' : '#c4b5fd')} />
-                    ))}
-                  </Bar>
-                </BarChart>
+                {employeeChartType === 'bar' ? (
+                  <BarChart data={top_employees} layout="vertical" margin={{ top: 0, right: 30, bottom: 0, left: 10 }}>
+                    <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#e2e8f0" />
+                    <XAxis type="number" tick={{ fontSize: 12, fill: '#64748b', fontWeight: 600 }} axisLine={false} tickLine={false} tickFormatter={(val) => formatCompactNumber(val)} />
+                    <YAxis dataKey="name" type="category" width={120} tick={{ fontSize: 12, fill: '#475569', fontWeight: 700 }} axisLine={false} tickLine={false} />
+                    <Tooltip cursor={{ fill: 'rgba(139, 92, 246, 0.05)' }} formatter={(value: any) => [`GHS ${Number(value).toLocaleString()}`, 'Sales']} contentStyle={{ borderRadius: '16px', border: 'none' }} />
+                    <Bar dataKey="amount" radius={[0, 6, 6, 0]} barSize={24} onClick={(data: any) => handleEmployeeClick(data.name)} className="cursor-pointer hover:opacity-80 transition-opacity">
+                      {top_employees.map((entry: any, index: number) => (
+                        <Cell key={`cell-${index}`} fill={activeEmployee === entry.name ? '#5b21b6' : (index === 0 ? '#7c3aed' : '#c4b5fd')} />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                ) : (
+                  <LineChart data={top_employees} layout="vertical" margin={{ top: 0, right: 30, bottom: 0, left: 10 }}>
+                    <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#e2e8f0" />
+                    <XAxis type="number" tick={{ fontSize: 12, fill: '#64748b', fontWeight: 600 }} axisLine={false} tickLine={false} tickFormatter={(val) => formatCompactNumber(val)} />
+                    <YAxis dataKey="name" type="category" width={120} tick={{ fontSize: 12, fill: '#475569', fontWeight: 700 }} axisLine={false} tickLine={false} />
+                    <Tooltip formatter={(value: any) => [`GHS ${Number(value).toLocaleString()}`, 'Sales']} contentStyle={{ borderRadius: '16px', border: 'none' }} />
+                    <Line type="monotone" dataKey="amount" stroke="#7c3aed" strokeWidth={3} dot={{ r: 4, fill: '#7c3aed' }} activeDot={{ r: 6 }} />
+                  </LineChart>
+                )}
               </ResponsiveContainer>
             </div>
           </div>
+
         </motion.div>
       </div>
     </motion.div>
