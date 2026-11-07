@@ -6,6 +6,8 @@ import * as XLSX from 'xlsx';
 import { FileSpreadsheet, Upload, Trash2, AlertCircle, ArrowLeft, CheckCircle2, XCircle } from 'lucide-react';
 import Link from 'next/link';
 import { motion, AnimatePresence } from 'framer-motion';
+import { createClient } from '@/lib/supabase/client';
+import { v4 as uuidv4 } from 'uuid';
 
 const FIELD_CONFIG = {
   SALE: [
@@ -15,7 +17,7 @@ const FIELD_CONFIG = {
     { id: 'customer', label: 'Customer', required: false },
     { id: 'employee', label: 'Employee / Cashier', required: false },
     { id: 'branch', label: 'Branch', required: false },
-    { id: 'cost_amount', label: 'Cost Amount (for profit calc)', required: false },
+    { id: 'cost_amount', label: 'Cost Amount', required: false },
     { id: 'quantity', label: 'Quantity', required: false },
     { id: 'category', label: 'Category', required: false },
     { id: 'payment_method', label: 'Payment Method', required: false },
@@ -25,7 +27,7 @@ const FIELD_CONFIG = {
     { id: 'purchase_amount', label: 'Amount (GHS)', required: true },
     { id: 'record_key', label: 'PO Number', required: false },
     { id: 'supplier', label: 'Supplier', required: false },
-    { id: 'branch', label: 'Destination (Branch/Warehouse)', required: false },
+    { id: 'branch', label: 'Destination', required: false },
     { id: 'quantity', label: 'Quantity Received', required: false },
   ],
   EXPIRY: [
@@ -59,29 +61,6 @@ const FIELD_CONFIG = {
 
 type RecordType = 'SALE' | 'PURCHASE' | 'EXPIRY' | 'TRANSFER' | 'ADJUSTMENT';
 
-// Browser-side data cleaners
-const cleanNumber = (val: any) => {
-  if (val === null || val === undefined || val === '') return null;
-  if (typeof val === 'number') return val;
-  const cleaned = String(val).replace(/[^0-9.-]+/g, '');
-  const parts = cleaned.split('.');
-  let finalStr = cleaned;
-  if (parts.length > 2) finalStr = parts.slice(0, -1).join('') + '.' + parts[parts.length - 1];
-  const num = parseFloat(finalStr);
-  return isNaN(num) ? null : num;
-};
-
-const cleanDate = (val: any) => {
-  if (!val) return null;
-  if (typeof val === 'number') {
-    const date = new Date(Math.round((val - 25569) * 86400 * 1000));
-    return date.toISOString().split('T')[0];
-  }
-  const date = new Date(val);
-  if (isNaN(date.getTime())) return null;
-  return date.toISOString().split('T')[0];
-};
-
 function UploadForm() {
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -90,9 +69,10 @@ function UploadForm() {
   const [file, setFile] = useState<File | null>(null);
   const [recordType, setRecordType] = useState<RecordType>(initialType);
   const [headers, setHeaders] = useState<string[]>([]);
-  const [rawRows, setRawRows] = useState<any[][]>([]); // Store the raw excel data
   const [mapping, setMapping] = useState<Record<string, string>>({});
+  
   const [isProcessing, setIsProcessing] = useState(false);
+  const [progressText, setProgressText] = useState('');
   const [isClearing, setIsClearing] = useState(false);
   const [notification, setNotification] = useState<{type: 'success' | 'error', message: string} | null>(null);
 
@@ -121,84 +101,57 @@ function UploadForm() {
       const data = new Uint8Array(event.target?.result as ArrayBuffer);
       const workbook = XLSX.read(data, { type: 'array' });
       const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
-      const jsonData = XLSX.utils.sheet_to_json(firstSheet, { header: 1 }) as any[][];
+      const jsonData = XLSX.utils.sheet_to_json(firstSheet, { header: 1 });
       
       if (jsonData.length > 0) {
         setHeaders(jsonData[0] as string[]);
-        setRawRows(jsonData.slice(1)); // Save the rest of the rows for processing
       }
     };
     reader.readAsArrayBuffer(uploadedFile);
   };
 
   const handleImport = async () => {
-    if (!file || isProcessing || rawRows.length === 0) return;
+    if (!file || isProcessing) return;
     setIsProcessing(true);
     setNotification(null);
 
     try {
-      // 1. Map indices
-      const headerIndexMap: Record<string, number> = {};
-      for (const [targetField, excelHeader] of Object.entries(mapping)) {
-        const idx = headers.indexOf(excelHeader as string);
-        if (idx !== -1) headerIndexMap[targetField] = idx;
-      }
+      const supabase = createClient();
+      
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) throw new Error("Not logged in");
 
-      // 2. Parse and transform IN THE BROWSER
-      const parsedRecords = rawRows.map((row) => {
-        const getValue = (field: string) => {
-          const idx = headerIndexMap[field];
-          return idx !== undefined ? row[idx] : null;
-        };
-        const rawObj = row.reduce((acc: any, cell: any, i: number) => { acc[headers[i]] = cell; return acc; }, {});
+      const storagePath = `${user.id}/${uuidv4()}-${file.name}`;
+      setProgressText('Uploading file to secure storage...');
 
-        return {
-          record_key: getValue('record_key'),
-          transaction_date: cleanDate(getValue('transaction_date')),
-          sales_amount: cleanNumber(getValue('sales_amount')),
-          purchase_amount: cleanNumber(getValue('purchase_amount')),
-          cost_amount: cleanNumber(getValue('cost_amount')),
-          quantity: cleanNumber(getValue('quantity')),
-          customer: getValue('customer'),
-          supplier: getValue('supplier'),
-          employee: getValue('employee'),
-          product: getValue('product'),
-          category: getValue('category'),
-          branch: getValue('branch'),
-          payment_method: getValue('payment_method'),
-          expiry_date: cleanDate(getValue('expiry_date')),
-          batch_number: getValue('batch_number'),
-          stock_quantity: cleanNumber(getValue('stock_quantity')),
-          to_branch: getValue('to_branch'),
-          adjustment_direction: getValue('adjustment_direction')?.toUpperCase(),
-          adjustment_reason: getValue('adjustment_reason'),
-          raw: rawObj,
-        };
-      }).filter((r) => {
-        const hasDate = r.transaction_date !== null || r.expiry_date !== null;
-        const hasAmount = r.sales_amount !== null || r.purchase_amount !== null || r.quantity !== null;
-        if (!hasDate || !hasAmount) return false;
-        const rowText = JSON.stringify(r).toLowerCase();
-        if (rowText.includes('grand total') || rowText.includes('subtotal')) return false;
-        return true;
-      });
+      // 1. Direct upload to Supabase Storage
+      const { error: uploadError } = await supabase.storage
+        .from('Excel-uploads')
+        .upload(storagePath, file, { cacheControl: '3600', upsert: false });
 
-      if (parsedRecords.length === 0) {
-        throw new Error('No valid records found. Check your mapped columns.');
-      }
+      if (uploadError) throw new Error(`Storage upload failed: ${uploadError.message}`);
 
-      // 3. Send JSON to API
-      const response = await fetch('/api/upload', { 
+      setProgressText('Processing data on server (This may take a minute)...');
+
+      // 2. Trigger processing API
+      const response = await fetch('/api/upload/process', { 
         method: 'POST', 
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ records: parsedRecords, recordType, fileName: file.name }) 
+        body: JSON.stringify({ storagePath, recordType, mapping, fileName: file.name }) 
       });
       
+      // 👇 ROBUST ERROR HANDLING: Read text if it's not JSON
+      const contentType = response.headers.get("content-type");
+      if (!contentType || !contentType.includes("application/json")) {
+        const text = await response.text();
+        throw new Error(`Server Error (${response.status}): ${text.substring(0, 100)}...`);
+      }
+
       const result = await response.json();
-      if (!response.ok) throw new Error(result.error || 'Upload failed');
+      if (!response.ok) throw new Error(result.error || 'Processing failed');
       
-      setNotification({ type: 'success', message: `Success! Inserted ${result.rowsInserted} rows. Redirecting...` });
-      setFile(null); setHeaders([]); setRawRows([]); setMapping({});
+      setNotification({ type: 'success', message: `Success! Processed ${result.rowsInserted} rows. Redirecting...` });
+      setFile(null); setHeaders([]); setMapping({});
       
       setTimeout(() => { router.push(`/workspace/data`); }, 2000);
 
@@ -206,6 +159,7 @@ function UploadForm() {
       setNotification({ type: 'error', message: error.message });
     } finally {
       setIsProcessing(false);
+      setProgressText('');
     }
   };
 
@@ -229,20 +183,14 @@ function UploadForm() {
   return (
     <div className="max-w-4xl mx-auto space-y-6">
       
-      {/* Notification Banner */}
       <AnimatePresence>
         {notification && (
-          <motion.div 
-            initial={{ opacity: 0, y: -20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -20 }}
-            className={`p-4 rounded-2xl flex items-center justify-between shadow-lg ${notification.type === 'success' ? 'bg-emerald-500 text-white' : 'bg-rose-500 text-white'}`}
-          >
+          <motion.div initial={{ opacity: 0, y: -20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -20 }} className={`p-4 rounded-2xl flex items-center justify-between shadow-lg ${notification.type === 'success' ? 'bg-emerald-500 text-white' : 'bg-rose-500 text-white'}`}>
             <div className="flex items-center gap-3">
               {notification.type === 'success' ? <CheckCircle2 className="w-6 h-6" /> : <XCircle className="w-6 h-6" />}
               <p className="font-bold text-sm">{notification.message}</p>
             </div>
-            <button onClick={() => setNotification(null)} className="p-1 hover:bg-white/20 rounded-lg transition-colors">
-              <XCircle className="w-5 h-5 opacity-70" />
-            </button>
+            <button onClick={() => setNotification(null)} className="p-1 hover:bg-white/20 rounded-lg transition-colors"><XCircle className="w-5 h-5 opacity-70" /></button>
           </motion.div>
         )}
       </AnimatePresence>
@@ -303,9 +251,7 @@ function UploadForm() {
               <h2 className="font-bold text-slate-900 text-lg">3. Map Columns</h2>
               <p className="text-sm text-slate-500 font-medium mt-0.5">Match your Excel columns to the database fields.</p>
             </div>
-            <span className="bg-white/80 border border-indigo-100 text-xs font-bold px-3 py-1.5 rounded-lg text-indigo-600 shadow-sm">
-              {activeFields.length} fields available
-            </span>
+            <span className="bg-white/80 border border-indigo-100 text-xs font-bold px-3 py-1.5 rounded-lg text-indigo-600 shadow-sm">{activeFields.length} fields available</span>
           </div>
           
           <div className="p-6 grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-5">
@@ -320,9 +266,7 @@ function UploadForm() {
                   onChange={(e) => setMapping({ ...mapping, [field.id]: e.target.value })}
                 >
                   <option value="">-- Ignore --</option>
-                  {headers.map((header) => (
-                    <option key={header} value={header}>{header}</option>
-                  ))}
+                  {headers.map((header) => <option key={header} value={header}>{header}</option>)}
                 </select>
               </div>
             ))}
@@ -339,7 +283,7 @@ function UploadForm() {
               className="bg-gradient-to-r from-indigo-600 to-purple-600 text-white px-8 py-3 rounded-xl font-bold shadow-lg shadow-indigo-500/25 hover:shadow-indigo-500/40 hover:-translate-y-0.5 disabled:bg-slate-300 disabled:shadow-none disabled:cursor-not-allowed transition-all active:scale-95 flex items-center"
             >
               {isProcessing ? (
-                <><div className="w-4 h-4 border-2 border-white/50 border-t-white rounded-full animate-spin mr-2"></div> Processing...</>
+                <><div className="w-4 h-4 border-2 border-white/50 border-t-white rounded-full animate-spin mr-2"></div> {progressText}</>
               ) : 'Confirm Import'}
             </button>
           </div>
