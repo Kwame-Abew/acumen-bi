@@ -5,18 +5,19 @@ import { Database, ChevronLeft, ChevronRight, Search, UploadCloud, Filter, Chevr
 import { motion, AnimatePresence } from 'framer-motion';
 import Link from 'next/link';
 
-const DATA_TYPES = ['SALE', 'PURCHASE', 'EXPIRY', 'TRANSFER', 'ADJUSTMENT'];
+const DATA_TYPES = [
+  { id: 'SALE', label: 'SALES' },
+  { id: 'PURCHASE', label: 'PURCHASES' },
+  { id: 'EXPIRY', label: 'EXPIRIES' },
+  { id: 'TRANSFER', label: 'TRANSFERS' },
+  { id: 'ADJUSTMENT', label: 'ADJUSTMENTS' },
+];
 
-// 👇 HELPER FUNCTION: Strict 2 decimal formatting for money
 const formatMoney = (value: number | string | null) => {
   if (value === null || value === undefined || value === '') return '-';
   const num = Number(value);
   if (isNaN(num)) return '-';
-  
-  return num.toLocaleString('en-US', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2
-  });
+  return num.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 };
 
 export default function DataPage() {
@@ -60,13 +61,14 @@ export default function DataPage() {
 
   const totalPages = Math.ceil(total / limit);
 
+  // 👇 UPDATED TABLE HEADERS BASED ON YOUR LIST
   const getTableHeaders = () => {
     switch (activeTab) {
-      case 'PURCHASE': return ['Date', 'PO Number', 'Supplier', 'Product', 'Branch', 'Amount (GHS)'];
-      case 'EXPIRY': return ['Product', 'Batch', 'Expiry Date', 'Branch', 'Stock Qty'];
-      case 'TRANSFER': return ['Date', 'Reference', 'From', 'To', 'Product', 'Qty'];
-      case 'ADJUSTMENT': return ['Date', 'Reference', 'Branch', 'Product', 'Direction', 'Qty', 'Reason'];
-      default: return ['Date', 'Invoice/Ref', 'Customer', 'Product', 'Employee', 'Branch', 'Amount (GHS)'];
+      case 'PURCHASE': return ['Date', 'PO Number', 'Supplier', 'Branch', 'Amount (GHS)'];
+      case 'EXPIRY': return ['Product', 'Branch', 'Price (GHS)', 'Stock Qty', 'Total (GHS)'];
+      case 'TRANSFER': return ['Date', 'Reference', 'From', 'To', 'Product', 'Price (GHS)', 'Qty', 'Total (GHS)'];
+      case 'ADJUSTMENT': return ['Date', 'Reference', 'Branch', 'Product', 'Direction', 'Qty', 'Total (GHS)', 'Reason'];
+      default: return ['Date', 'Invoice/Ref', 'Customer', 'Employee', 'Branch', 'Amount (GHS)'];
     }
   };
 
@@ -122,15 +124,15 @@ export default function DataPage() {
       <div className="flex overflow-x-auto hide-scrollbar bg-white/50 backdrop-blur-xl p-1.5 rounded-2xl border border-white/60 shadow-sm w-fit">
         {DATA_TYPES.map(tab => (
           <button
-            key={tab}
-            onClick={() => handleTabChange(tab)}
+            key={tab.id}
+            onClick={() => handleTabChange(tab.id)}
             className={`relative px-6 py-2.5 text-sm font-bold whitespace-nowrap rounded-xl transition-all duration-300 ${
-              activeTab === tab 
+              activeTab === tab.id 
                 ? 'text-indigo-700 bg-white shadow-sm border border-slate-100' 
                 : 'text-slate-500 hover:text-slate-800 hover:bg-white/50'
             }`}
           >
-            {tab}S
+            {tab.label}
           </button>
         ))}
       </div>
@@ -153,7 +155,7 @@ export default function DataPage() {
             <thead className="bg-slate-50/50 border-b border-white/60">
               <tr>
                 {getTableHeaders().map((header, idx) => (
-                  <th key={idx} className={`px-6 py-4 text-xs font-extrabold text-slate-500 uppercase tracking-wider ${header.includes('Amount') || header.includes('Qty') ? 'text-right' : ''}`}>
+                  <th key={idx} className={`px-6 py-4 text-xs font-extrabold text-slate-500 uppercase tracking-wider ${header.includes('Amount') || header.includes('Qty') || header.includes('Total') || header.includes('Price') ? 'text-right' : ''}`}>
                     {header}
                   </th>
                 ))}
@@ -170,14 +172,12 @@ export default function DataPage() {
                       <td className="px-6 py-4 text-sm font-semibold text-slate-700">{r.transaction_date || '-'}</td>
                       <td className="px-6 py-4 text-sm font-medium text-slate-500">{r.record_key || '-'}</td>
                       <td className="px-6 py-4 text-sm font-bold text-slate-800">{r.customer || '-'}</td>
-                      <td className="px-6 py-4 text-sm font-semibold text-slate-800">{r.product || '-'}</td>
                       <td className="px-6 py-4 text-sm font-medium text-slate-600">{r.employee || '-'}</td>
                       <td className="px-6 py-4">
                         <span className="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-100/50 text-slate-700 group-hover:bg-indigo-50 transition-colors border border-slate-200/50 group-hover:border-indigo-100">
                           {r.branch || 'Unknown'}
                         </span>
                       </td>
-                      {/* 👇 Applied formatMoney here */}
                       <td className="px-6 py-4 text-sm font-extrabold text-slate-900 text-right">{formatMoney(r.sales_amount)}</td>
                     </>
                   )}
@@ -187,13 +187,11 @@ export default function DataPage() {
                       <td className="px-6 py-4 text-sm font-semibold text-slate-700">{r.transaction_date || '-'}</td>
                       <td className="px-6 py-4 text-sm font-medium text-slate-500">{r.record_key || '-'}</td>
                       <td className="px-6 py-4 text-sm font-bold text-slate-800">{r.supplier || '-'}</td>
-                      <td className="px-6 py-4 text-sm font-semibold text-slate-800">{r.product || '-'}</td>
                       <td className="px-6 py-4">
                         <span className="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-100/50 text-slate-700 group-hover:bg-indigo-50 transition-colors border border-slate-200/50 group-hover:border-indigo-100">
-                          {r.branch || 'Unknown'}
+                          {r.branch || 'Warehouse / Unassigned'}
                         </span>
                       </td>
-                      {/* 👇 Applied formatMoney here */}
                       <td className="px-6 py-4 text-sm font-extrabold text-slate-900 text-right">{formatMoney(r.purchase_amount)}</td>
                     </>
                   )}
@@ -201,14 +199,14 @@ export default function DataPage() {
                   {activeTab === 'EXPIRY' && (
                     <>
                       <td className="px-6 py-4 text-sm font-bold text-slate-800">{r.product || '-'}</td>
-                      <td className="px-6 py-4 text-sm font-medium text-slate-600">{r.batch_number || '-'}</td>
-                      <td className="px-6 py-4 text-sm font-extrabold text-rose-600">{r.expiry_date || '-'}</td>
                       <td className="px-6 py-4">
                         <span className="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-100/50 text-slate-700 group-hover:bg-indigo-50 transition-colors border border-slate-200/50 group-hover:border-indigo-100">
                           {r.branch || 'Unknown'}
                         </span>
                       </td>
+                      <td className="px-6 py-4 text-sm font-semibold text-slate-700 text-right">{formatMoney(r.cost_amount)}</td>
                       <td className="px-6 py-4 text-sm font-extrabold text-slate-900 text-right">{r.stock_quantity || '-'}</td>
+                      <td className="px-6 py-4 text-sm font-extrabold text-rose-600 text-right">{formatMoney((r.stock_quantity || 0) * (r.cost_amount || 0))}</td>
                     </>
                   )}
 
@@ -219,7 +217,9 @@ export default function DataPage() {
                       <td className="px-6 py-4 text-sm font-bold text-slate-700">{r.branch || '-'}</td>
                       <td className="px-6 py-4 text-sm font-bold text-indigo-600">{r.to_branch || '-'}</td>
                       <td className="px-6 py-4 text-sm font-semibold text-slate-800">{r.product || '-'}</td>
+                      <td className="px-6 py-4 text-sm font-semibold text-slate-700 text-right">{formatMoney(r.cost_amount)}</td>
                       <td className="px-6 py-4 text-sm font-extrabold text-slate-900 text-right">{r.quantity || '-'}</td>
+                      <td className="px-6 py-4 text-sm font-extrabold text-indigo-600 text-right">{formatMoney((r.quantity || 0) * (r.cost_amount || 0))}</td>
                     </>
                   )}
 
@@ -235,6 +235,7 @@ export default function DataPage() {
                         </span>
                       </td>
                       <td className="px-6 py-4 text-sm font-extrabold text-slate-900 text-right">{r.quantity || '-'}</td>
+                      <td className="px-6 py-4 text-sm font-extrabold text-rose-600 text-right">{formatMoney((r.quantity || 0) * (r.cost_amount || 0))}</td>
                       <td className="px-6 py-4 text-sm font-medium text-slate-600">{r.adjustment_reason || '-'}</td>
                     </>
                   )}

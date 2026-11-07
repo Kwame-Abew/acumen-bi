@@ -10,44 +10,50 @@ import { motion } from 'framer-motion';
 const FIELD_CONFIG = {
   SALE: [
     { id: 'transaction_date', label: 'Transaction Date', required: true },
-    { id: 'sales_amount', label: 'Sales Amount', required: true },
-    { id: 'record_key', label: 'Invoice Number', required: false },
-    { id: 'cost_amount', label: 'Cost Amount', required: false },
-    { id: 'quantity', label: 'Quantity', required: false },
+    { id: 'sales_amount', label: 'Amount (GHS)', required: true },
+    { id: 'record_key', label: 'Invoice / Ref', required: false },
     { id: 'customer', label: 'Customer', required: false },
-    { id: 'product', label: 'Product / Item', required: false },
+    { id: 'employee', label: 'Employee / Cashier', required: false },
     { id: 'branch', label: 'Branch', required: false },
-    { id: 'employee', label: 'Cashier / Salesperson', required: false },
+    { id: 'cost_amount', label: 'Cost Amount (for profit calc)', required: false },
+    { id: 'quantity', label: 'Quantity', required: false },
+    { id: 'category', label: 'Category', required: false },
+    { id: 'payment_method', label: 'Payment Method', required: false },
   ],
   PURCHASE: [
     { id: 'transaction_date', label: 'Purchase Date', required: true },
-    { id: 'purchase_amount', label: 'Purchase Amount', required: true },
+    { id: 'purchase_amount', label: 'Amount (GHS)', required: true },
     { id: 'record_key', label: 'PO Number', required: false },
     { id: 'supplier', label: 'Supplier', required: false },
-    { id: 'product', label: 'Product / Item', required: false },
-    { id: 'branch', label: 'Branch', required: false },
+    { id: 'branch', label: 'Destination (Branch/Warehouse)', required: false },
+    { id: 'quantity', label: 'Quantity Received', required: false },
   ],
   EXPIRY: [
     { id: 'expiry_date', label: 'Expiry Date', required: true },
     { id: 'product', label: 'Product / Item', required: true },
-    { id: 'stock_quantity', label: 'Stock Quantity', required: false },
-    { id: 'batch_number', label: 'Batch Number', required: false },
+    { id: 'stock_quantity', label: 'Stock Qty', required: true },
+    { id: 'cost_amount', label: 'Price', required: true }, // Mapped to cost_amount
     { id: 'branch', label: 'Branch', required: false },
+    { id: 'batch_number', label: 'Batch Number', required: false },
   ],
   TRANSFER: [
     { id: 'transaction_date', label: 'Transfer Date', required: true },
     { id: 'product', label: 'Product / Item', required: true },
-    { id: 'quantity', label: 'Quantity Transferred', required: true },
+    { id: 'quantity', label: 'Qty Transferred', required: true },
     { id: 'branch', label: 'From Branch (Source)', required: true },
     { id: 'to_branch', label: 'To Branch (Destination)', required: true },
+    { id: 'cost_amount', label: 'Price', required: false }, // Mapped to cost_amount
+    { id: 'record_key', label: 'Reference', required: false },
   ],
   ADJUSTMENT: [
     { id: 'transaction_date', label: 'Adjustment Date', required: true },
     { id: 'product', label: 'Product / Item', required: true },
-    { id: 'quantity', label: 'Quantity', required: true },
+    { id: 'quantity', label: 'Qty', required: true },
     { id: 'adjustment_direction', label: 'Direction (IN / OUT)', required: true },
     { id: 'branch', label: 'Branch', required: true },
+    { id: 'cost_amount', label: 'Price', required: false }, // Mapped to cost_amount
     { id: 'adjustment_reason', label: 'Reason', required: false },
+    { id: 'record_key', label: 'Reference', required: false },
   ],
 };
 

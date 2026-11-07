@@ -9,6 +9,7 @@ export async function GET(req: NextRequest) {
   const supabase = createAdminClient();
   const { searchParams } = new URL(req.url);
   
+  const module = searchParams.get('module') || 'SALE';
   const dateFrom = searchParams.get('date_from') || '1900-01-01';
   const dateTo = searchParams.get('date_to') || '2100-01-01';
   const branch = searchParams.get('branch') || 'All';
@@ -18,6 +19,7 @@ export async function GET(req: NextRequest) {
 
   const { data: metrics, error } = await supabase.rpc('get_dashboard_metrics', {
     target_org_id: orgId,
+    target_module: module,
     date_from: dateFrom,
     date_to: dateTo,
     target_branch: branch,
@@ -27,5 +29,5 @@ export async function GET(req: NextRequest) {
   });
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ ...metrics, datasetId: orgId });
+  return NextResponse.json(metrics);
 }
