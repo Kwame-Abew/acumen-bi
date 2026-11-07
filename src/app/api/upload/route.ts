@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from 'next/server';
-import * as XLSX from 'xlsx';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getCurrentOrgId } from '@/lib/get-org';
 
@@ -9,107 +8,85 @@ function chunkArray<T>(array: T[], size: number): T[][] {
   return chunks;
 }
 
-function parseNumber(val: any): number | null {
-  if (val === null || val === undefined || val === '') return null;
-  if (typeof val === 'number') return val;
-  const cleaned = String(val).replace(/[^0-9.-]+/g, '');
-  const parts = cleaned.split('.');
-  let finalNumStr = cleaned;
-  if (parts.length > 2) finalNumStr = parts.slice(0, -1).join('') + '.' + parts[parts.length - 1];
-  const num = parseFloat(finalNumStr);
-  return isNaN(num) ? null : num;
-}
-
-function parseDate(val: any): string | null {
-  if (!val) return null;
-  if (typeof val === 'number') {
-    const date = new Date(Math.round((val - 25569) * 86400 * 1000));
-    return date.toISOString().split('T')[0];
-  }
-  const date = new Date(val);
-  if (isNaN(date.getTime())) return null;
-  return date.toISOString().split('T')[0];
+// Security: Strip HTML tags to prevent XSS
+function sanitizeString(val: any): string | null {
+  if (val === null || val === undefined) return null;
+  return String(val).replace(/<[^>]*>?/gm, '').trim();
 }
 
 export async function POST(req: NextRequest) {
   try {
+    // 1. Secure the endpoint
     const orgId = await getCurrentOrgId();
     if (!orgId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-    const formData = await req.formData();
-    const file = formData.get('file') as File;
-    const recordType = formData.get('recordType') as string;
-    const mappingStr = formData.get('mapping') as string;
-    
-    if (!file || !recordType || !mappingStr) return NextResponse.json({ error: 'Missing fields' }, { status: 400 });
+    // 2. Parse JSON payload
+    const body = await req.json();
+    const { records, recordType, fileName } = body;
 
-    const mapping = JSON.parse(mappingStr);
+    // 3. Validation
+    if (!Array.isArray(records) || records.length === 0) {
+      return NextResponse.json({ error: 'No records provided' }, { status: 400 });
+    }
+    if (records.length > 50000) {
+      return NextResponse.json({ error: 'Payload too large. Max 50,000 rows per upload.' }, { status: 413 });
+    }
+
     const supabase = createAdminClient();
 
+    // 4. Create Dataset Record
     const { data: dataset, error: dsError } = await supabase
-      .from('datasets').insert({ organization_id: orgId, name: `Upload ${new Date().toLocaleDateString()} - ${file.name}` }).select().single();
-    if (dsError || !dataset) throw new Error(`Dataset failed: ${dsError?.message}`);
+      .from('datasets')
+      .insert({ organization_id: orgId, name: `Upload - ${fileName || 'Data'}` })
+      .select()
+      .single();
 
-    const fileBuffer = Buffer.from(await file.arrayBuffer());
-    const storagePath = `${dataset.id}/${Date.now()}-${file.name}`;
-    await supabase.storage.from('Excel-uploads').upload(storagePath, fileBuffer);
+    if (dsError || !dataset) throw new Error(`Dataset creation failed: ${dsError?.message}`);
 
-    const workbook = XLSX.read(fileBuffer, { type: 'buffer', cellDates: true });
-    const worksheet = workbook.Sheets[workbook.SheetNames[0]];
-    const rawData = XLSX.utils.sheet_to_json(worksheet, { header: 1 }) as any[][];
-    if (rawData.length < 2) throw new Error('File is empty');
+    // 5. Secure and format the data
+    const validRecords = records.map((r: any) => ({
+      dataset_id: dataset.id,
+      record_type: recordType,
+      record_key: sanitizeString(r.record_key),
+      transaction_date: r.transaction_date,
+      sales_amount: Number(r.sales_amount) || null,
+      purchase_amount: Number(r.purchase_amount) || null,
+      cost_amount: Number(r.cost_amount) || null,
+      quantity: Number(r.quantity) || null,
+      customer: sanitizeString(r.customer),
+      supplier: sanitizeString(r.supplier),
+      employee: sanitizeString(r.employee),
+      product: sanitizeString(r.product),
+      category: sanitizeString(r.category),
+      branch: sanitizeString(r.branch),
+      payment_method: sanitizeString(r.payment_method),
+      expiry_date: r.expiry_date,
+      batch_number: sanitizeString(r.batch_number),
+      stock_quantity: Number(r.stock_quantity) || null,
+      to_branch: sanitizeString(r.to_branch),
+      adjustment_direction: sanitizeString(r.adjustment_direction),
+      adjustment_reason: sanitizeString(r.adjustment_reason),
+      raw: r.raw,
+    }));
 
-    const headers = rawData[0] as string[];
-    const rows = rawData.slice(1);
-    const headerIndexMap: Record<string, number> = {};
-    
-    for (const [targetField, excelHeader] of Object.entries(mapping)) {
-      const idx = headers.indexOf(excelHeader as string);
-      if (idx !== -1) headerIndexMap[targetField] = idx;
-    }
-
-    const mappedData = rows.map((row) => {
-      const getValue = (field: string) => {
-        const idx = headerIndexMap[field];
-        return idx !== undefined ? row[idx] : null;
-      };
-      const rawObj = row.reduce((acc: any, cell: any, i: number) => { acc[headers[i]] = cell; return acc; }, {});
-
-      return {
-        dataset_id: dataset.id, record_type: recordType, record_key: getValue('record_key') ? String(getValue('record_key')) : null,
-        transaction_date: parseDate(getValue('transaction_date')), sales_amount: parseNumber(getValue('sales_amount')),
-        purchase_amount: parseNumber(getValue('purchase_amount')), cost_amount: parseNumber(getValue('cost_amount')),
-        quantity: parseNumber(getValue('quantity')), customer: getValue('customer') ? String(getValue('customer')) : null,
-        supplier: getValue('supplier') ? String(getValue('supplier')) : null, employee: getValue('employee') ? String(getValue('employee')) : null,
-        product: getValue('product') ? String(getValue('product')) : null, category: getValue('category') ? String(getValue('category')) : null,
-        branch: getValue('branch') ? String(getValue('branch')) : null, payment_method: getValue('payment_method') ? String(getValue('payment_method')) : null,
-        expiry_date: parseDate(getValue('expiry_date')), batch_number: getValue('batch_number') ? String(getValue('batch_number')) : null,
-        stock_quantity: parseNumber(getValue('stock_quantity')), to_branch: getValue('to_branch') ? String(getValue('to_branch')) : null,
-        adjustment_direction: getValue('adjustment_direction') ? String(getValue('adjustment_direction')).toUpperCase() : null,
-        adjustment_reason: getValue('adjustment_reason') ? String(getValue('adjustment_reason')) : null, raw: rawObj,
-      };
-    });
-
-    const validRecords = mappedData.filter((r) => {
-      const hasDate = r.transaction_date !== null || r.expiry_date !== null;
-      const hasAmount = r.sales_amount !== null || r.purchase_amount !== null || r.quantity !== null;
-      if (!hasDate || !hasAmount) return false;
-      const rowText = Object.values(r).join(' ').toLowerCase();
-      if (rowText.includes('grand total') || rowText.includes('subtotal')) return false;
-      return true;
-    });
-
+    // 6. PARALLEL INSERTS (The Speed Hack)
+    console.log(`[UPLOAD] Inserting ${validRecords.length} records in parallel...`);
     const chunks = chunkArray(validRecords, 500); 
-    for (const chunk of chunks) {
-      const { error: insertError } = await supabase.from('records').insert(chunk);
-      if (insertError) throw new Error(`Insert failed: ${insertError.message}`);
+    
+    // Fire all database inserts at the exact same time
+    const insertPromises = chunks.map(chunk => supabase.from('records').insert(chunk));
+    const results = await Promise.all(insertPromises);
+
+    // Check for any errors in the parallel inserts
+    for (const res of results) {
+      if (res.error) throw new Error(`Insert failed: ${res.error.message}`);
     }
 
-    await supabase.from('dataset_files').insert({ dataset_id: dataset.id, file_name: file.name, storage_path: storagePath, row_count: validRecords.length });
-
-    return NextResponse.json({ success: true, datasetId: dataset.id, rowsInserted: validRecords.length });
+    console.log('[UPLOAD] Success!');
+    return NextResponse.json({ success: true, rowsInserted: validRecords.length });
 
   } catch (error: any) {
+    console.error('[UPLOAD] CRITICAL ERROR:', error);
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 }

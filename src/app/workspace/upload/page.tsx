@@ -1,11 +1,11 @@
 'use client';
 
 import { useState, useEffect, Suspense } from 'react';
-import { useSearchParams } from 'next/navigation';
+import { useSearchParams, useRouter } from 'next/navigation';
 import * as XLSX from 'xlsx';
-import { FileSpreadsheet, Upload, Trash2, AlertCircle, ArrowLeft, CheckCircle2 } from 'lucide-react';
+import { FileSpreadsheet, Upload, Trash2, AlertCircle, ArrowLeft, CheckCircle2, XCircle } from 'lucide-react';
 import Link from 'next/link';
-import { motion } from 'framer-motion';
+import { motion, AnimatePresence } from 'framer-motion';
 
 const FIELD_CONFIG = {
   SALE: [
@@ -32,7 +32,7 @@ const FIELD_CONFIG = {
     { id: 'expiry_date', label: 'Expiry Date', required: true },
     { id: 'product', label: 'Product / Item', required: true },
     { id: 'stock_quantity', label: 'Stock Qty', required: true },
-    { id: 'cost_amount', label: 'Price', required: true }, // Mapped to cost_amount
+    { id: 'cost_amount', label: 'Price', required: true },
     { id: 'branch', label: 'Branch', required: false },
     { id: 'batch_number', label: 'Batch Number', required: false },
   ],
@@ -42,7 +42,7 @@ const FIELD_CONFIG = {
     { id: 'quantity', label: 'Qty Transferred', required: true },
     { id: 'branch', label: 'From Branch (Source)', required: true },
     { id: 'to_branch', label: 'To Branch (Destination)', required: true },
-    { id: 'cost_amount', label: 'Price', required: false }, // Mapped to cost_amount
+    { id: 'cost_amount', label: 'Price', required: false },
     { id: 'record_key', label: 'Reference', required: false },
   ],
   ADJUSTMENT: [
@@ -51,7 +51,7 @@ const FIELD_CONFIG = {
     { id: 'quantity', label: 'Qty', required: true },
     { id: 'adjustment_direction', label: 'Direction (IN / OUT)', required: true },
     { id: 'branch', label: 'Branch', required: true },
-    { id: 'cost_amount', label: 'Price', required: false }, // Mapped to cost_amount
+    { id: 'cost_amount', label: 'Price', required: false },
     { id: 'adjustment_reason', label: 'Reason', required: false },
     { id: 'record_key', label: 'Reference', required: false },
   ],
@@ -59,17 +59,42 @@ const FIELD_CONFIG = {
 
 type RecordType = 'SALE' | 'PURCHASE' | 'EXPIRY' | 'TRANSFER' | 'ADJUSTMENT';
 
+// Browser-side data cleaners
+const cleanNumber = (val: any) => {
+  if (val === null || val === undefined || val === '') return null;
+  if (typeof val === 'number') return val;
+  const cleaned = String(val).replace(/[^0-9.-]+/g, '');
+  const parts = cleaned.split('.');
+  let finalStr = cleaned;
+  if (parts.length > 2) finalStr = parts.slice(0, -1).join('') + '.' + parts[parts.length - 1];
+  const num = parseFloat(finalStr);
+  return isNaN(num) ? null : num;
+};
+
+const cleanDate = (val: any) => {
+  if (!val) return null;
+  if (typeof val === 'number') {
+    const date = new Date(Math.round((val - 25569) * 86400 * 1000));
+    return date.toISOString().split('T')[0];
+  }
+  const date = new Date(val);
+  if (isNaN(date.getTime())) return null;
+  return date.toISOString().split('T')[0];
+};
+
 function UploadForm() {
   const searchParams = useSearchParams();
+  const router = useRouter();
   const initialType = (searchParams.get('type') as RecordType) || 'SALE';
 
   const [file, setFile] = useState<File | null>(null);
   const [recordType, setRecordType] = useState<RecordType>(initialType);
   const [headers, setHeaders] = useState<string[]>([]);
-  const [previewData, setPreviewData] = useState<any[]>([]);
+  const [rawRows, setRawRows] = useState<any[][]>([]); // Store the raw excel data
   const [mapping, setMapping] = useState<Record<string, string>>({});
   const [isProcessing, setIsProcessing] = useState(false);
   const [isClearing, setIsClearing] = useState(false);
+  const [notification, setNotification] = useState<{type: 'success' | 'error', message: string} | null>(null);
 
   useEffect(() => {
     const typeParam = searchParams.get('type') as RecordType;
@@ -82,57 +107,103 @@ function UploadForm() {
   const handleTypeChange = (type: RecordType) => {
     setRecordType(type);
     setMapping({}); 
+    setNotification(null);
   };
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const uploadedFile = e.target.files?.[0];
     if (!uploadedFile) return;
     setFile(uploadedFile);
+    setNotification(null);
 
     const reader = new FileReader();
     reader.onload = (event) => {
       const data = new Uint8Array(event.target?.result as ArrayBuffer);
       const workbook = XLSX.read(data, { type: 'array' });
       const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
-      const jsonData = XLSX.utils.sheet_to_json(firstSheet, { header: 1 });
+      const jsonData = XLSX.utils.sheet_to_json(firstSheet, { header: 1 }) as any[][];
       
       if (jsonData.length > 0) {
-        const rawHeaders = jsonData[0] as string[];
-        setHeaders(rawHeaders);
-        const preview = jsonData.slice(1, 6).map((row: any) => {
-          const obj: any = {};
-          rawHeaders.forEach((header, index) => { obj[header] = row[index]; });
-          return obj;
-        });
-        setPreviewData(preview);
+        setHeaders(jsonData[0] as string[]);
+        setRawRows(jsonData.slice(1)); // Save the rest of the rows for processing
       }
     };
     reader.readAsArrayBuffer(uploadedFile);
   };
 
   const handleImport = async () => {
-    if (!file || isProcessing) return;
+    if (!file || isProcessing || rawRows.length === 0) return;
     setIsProcessing(true);
+    setNotification(null);
 
     try {
-      const formData = new FormData();
-      formData.append('file', file);
-      formData.append('recordType', recordType);
-      formData.append('mapping', JSON.stringify(mapping));
+      // 1. Map indices
+      const headerIndexMap: Record<string, number> = {};
+      for (const [targetField, excelHeader] of Object.entries(mapping)) {
+        const idx = headers.indexOf(excelHeader as string);
+        if (idx !== -1) headerIndexMap[targetField] = idx;
+      }
 
-      const response = await fetch('/api/upload', { method: 'POST', body: formData });
+      // 2. Parse and transform IN THE BROWSER
+      const parsedRecords = rawRows.map((row) => {
+        const getValue = (field: string) => {
+          const idx = headerIndexMap[field];
+          return idx !== undefined ? row[idx] : null;
+        };
+        const rawObj = row.reduce((acc: any, cell: any, i: number) => { acc[headers[i]] = cell; return acc; }, {});
+
+        return {
+          record_key: getValue('record_key'),
+          transaction_date: cleanDate(getValue('transaction_date')),
+          sales_amount: cleanNumber(getValue('sales_amount')),
+          purchase_amount: cleanNumber(getValue('purchase_amount')),
+          cost_amount: cleanNumber(getValue('cost_amount')),
+          quantity: cleanNumber(getValue('quantity')),
+          customer: getValue('customer'),
+          supplier: getValue('supplier'),
+          employee: getValue('employee'),
+          product: getValue('product'),
+          category: getValue('category'),
+          branch: getValue('branch'),
+          payment_method: getValue('payment_method'),
+          expiry_date: cleanDate(getValue('expiry_date')),
+          batch_number: getValue('batch_number'),
+          stock_quantity: cleanNumber(getValue('stock_quantity')),
+          to_branch: getValue('to_branch'),
+          adjustment_direction: getValue('adjustment_direction')?.toUpperCase(),
+          adjustment_reason: getValue('adjustment_reason'),
+          raw: rawObj,
+        };
+      }).filter((r) => {
+        const hasDate = r.transaction_date !== null || r.expiry_date !== null;
+        const hasAmount = r.sales_amount !== null || r.purchase_amount !== null || r.quantity !== null;
+        if (!hasDate || !hasAmount) return false;
+        const rowText = JSON.stringify(r).toLowerCase();
+        if (rowText.includes('grand total') || rowText.includes('subtotal')) return false;
+        return true;
+      });
+
+      if (parsedRecords.length === 0) {
+        throw new Error('No valid records found. Check your mapped columns.');
+      }
+
+      // 3. Send JSON to API
+      const response = await fetch('/api/upload', { 
+        method: 'POST', 
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ records: parsedRecords, recordType, fileName: file.name }) 
+      });
+      
       const result = await response.json();
-
       if (!response.ok) throw new Error(result.error || 'Upload failed');
       
-      alert(`Success! Inserted ${result.rowsInserted} rows.`);
-      setFile(null); setHeaders([]); setMapping({});
+      setNotification({ type: 'success', message: `Success! Inserted ${result.rowsInserted} rows. Redirecting...` });
+      setFile(null); setHeaders([]); setRawRows([]); setMapping({});
+      
+      setTimeout(() => { router.push(`/workspace/data`); }, 2000);
+
     } catch (error: any) {
-      if (error.message === 'Failed to fetch') {
-        alert("The upload is taking a long time. Please wait 1 minute, then check your Dashboard. Do NOT upload again.");
-      } else {
-        alert(error.message);
-      }
+      setNotification({ type: 'error', message: error.message });
     } finally {
       setIsProcessing(false);
     }
@@ -144,9 +215,9 @@ function UploadForm() {
     try {
       const res = await fetch('/api/clear', { method: 'POST' });
       if (!res.ok) throw new Error('Failed to clear');
-      alert('All data cleared successfully! You can now upload fresh data.');
+      setNotification({ type: 'success', message: 'All data cleared successfully!' });
     } catch (err: any) {
-      alert(err.message);
+      setNotification({ type: 'error', message: err.message });
     } finally {
       setIsClearing(false);
     }
@@ -158,6 +229,24 @@ function UploadForm() {
   return (
     <div className="max-w-4xl mx-auto space-y-6">
       
+      {/* Notification Banner */}
+      <AnimatePresence>
+        {notification && (
+          <motion.div 
+            initial={{ opacity: 0, y: -20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -20 }}
+            className={`p-4 rounded-2xl flex items-center justify-between shadow-lg ${notification.type === 'success' ? 'bg-emerald-500 text-white' : 'bg-rose-500 text-white'}`}
+          >
+            <div className="flex items-center gap-3">
+              {notification.type === 'success' ? <CheckCircle2 className="w-6 h-6" /> : <XCircle className="w-6 h-6" />}
+              <p className="font-bold text-sm">{notification.message}</p>
+            </div>
+            <button onClick={() => setNotification(null)} className="p-1 hover:bg-white/20 rounded-lg transition-colors">
+              <XCircle className="w-5 h-5 opacity-70" />
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       <div className="flex items-center justify-between mb-2">
         <div>
           <Link href="/workspace/data" className="text-sm font-bold text-slate-500 hover:text-indigo-600 flex items-center mb-2 transition-colors">
@@ -171,7 +260,6 @@ function UploadForm() {
         </button>
       </div>
 
-      {/* Step 1 & 2 */}
       <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="glass-card p-8 rounded-3xl">
         <h2 className="text-xl font-bold text-slate-900 flex items-center mb-6">
           <Upload className="mr-2.5 h-5 w-5 text-indigo-500" /> Upload Excel File
@@ -208,7 +296,6 @@ function UploadForm() {
         </div>
       </motion.div>
 
-      {/* Step 3: Mapping */}
       {headers.length > 0 && (
         <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="glass-card rounded-3xl overflow-hidden">
           <div className="p-6 border-b border-white/60 bg-white/40 flex justify-between items-center">
@@ -249,9 +336,11 @@ function UploadForm() {
             <button
               onClick={handleImport}
               disabled={isProcessing || !isValid}
-              className="bg-gradient-to-r from-indigo-600 to-purple-600 text-white px-8 py-3 rounded-xl font-bold shadow-lg shadow-indigo-500/25 hover:shadow-indigo-500/40 hover:-translate-y-0.5 disabled:bg-slate-300 disabled:shadow-none disabled:cursor-not-allowed transition-all active:scale-95"
+              className="bg-gradient-to-r from-indigo-600 to-purple-600 text-white px-8 py-3 rounded-xl font-bold shadow-lg shadow-indigo-500/25 hover:shadow-indigo-500/40 hover:-translate-y-0.5 disabled:bg-slate-300 disabled:shadow-none disabled:cursor-not-allowed transition-all active:scale-95 flex items-center"
             >
-              {isProcessing ? 'Importing Data...' : 'Confirm Import'}
+              {isProcessing ? (
+                <><div className="w-4 h-4 border-2 border-white/50 border-t-white rounded-full animate-spin mr-2"></div> Processing...</>
+              ) : 'Confirm Import'}
             </button>
           </div>
         </motion.div>
